@@ -268,20 +268,22 @@ milliseconds and all per-clip features use it. Randomization is needed only
 for the stacked matrix, which is where we use our own implementation.
 
 \section{First results}\label{sec:confound}
-The table and figure report the initial caption-grouped test split of 555
+The table reports the initial caption-grouped test split of 555
 pairs ($n=1{,}110$ clips), with logistic regression trained on 2{,}585 pairs.
 The later expanded feature evaluation, including caption-group bootstrap
-intervals, is summarized below.
+intervals, is summarized below and in Figure~\ref{fig:results}.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{fig_results.pdf}
-\caption{First results (exact per-clip SVD, logistic regression, test split).
-(a) Accuracy before and after cropping to 6~kHz; the dotted line is chance.
-(b) Accuracy for each generator against its paired human clips, with 95\%
-binomial intervals. (c) Accuracy against the global rank $k$ when the window
-rank of the principal angles follows $k$ (capped at the window width $w=64$)
-and when it is fixed at 32.}
+\caption{Expanded evaluation after cropping to 6~kHz (exact per-clip SVD
+unless stated). (a) Balanced accuracy of each feature set on the
+caption-grouped test split ($n=1{,}110$), with 95\% caption-group bootstrap
+intervals. (b) Balanced accuracy of the local-feature
+logistic model on each generator when that generator and its paired human
+clips are excluded from training and validation, with 95\% bootstrap
+intervals. (c) Test accuracy against the global rank $k$ with the window rank
+of the principal angles fixed at 32, for exact and randomized SVD.}
 \label{fig:results}
 \end{figure}
 
@@ -309,7 +311,7 @@ Rank-20, exact SVD & 0.941 / 0.980 & 0.835 / 0.923 \\
 16~kHz, so it has no content above 8~kHz, while the median human clip reaches
 about 15.75~kHz. Our 7~kHz low-pass filter is gentle (about $-7$~dB at 8~kHz),
 so the difference survived preprocessing, and a single threshold on bandwidth
-separated the classes with 96\% accuracy (Table~\ref{tab:main} and Figure~\ref{fig:results}a). Keeping
+separated the classes with 96\% accuracy (Table~\ref{tab:main}). Keeping
 only the rows up to 6~kHz removes it: a bandwidth threshold measured on the
 processed spectrogram is now at chance for every generator (0.50--0.51). The
 SVD features lose about 10 points but stay far above chance, so most of
@@ -325,7 +327,7 @@ only the top 20 values and is therefore capped at 20, gave the same accuracy
 (0.849).
 
 
-\textbf{Which rank matters.} With the window rank fixed at 32, the updated
+\textbf{Which rank matters} (Figure~\ref{fig:results}c). With the window rank fixed at 32, the updated
 sweep over global ranks 8, 16, 32, 40 and 64 gives 0.892--0.894 accuracy for
 exact SVD and 0.893--0.896 for randomized SVD (AUC 0.948--0.951). Thus the
 classification result is stable over this range, and randomized SVD closely
@@ -333,14 +335,14 @@ tracks exact SVD. A window rank of about 30--40 for $w=64$ remains the useful
 setting; the explanation for the drop when the window rank approaches $w$
 is still a hypothesis.
 
-\textbf{Per generator, initial split} (Figure~\ref{fig:results}b). The models are trained on all generators and tested on
+\textbf{Per generator, initial split.} The models are trained on all generators and tested on
 each generator's clips with their paired human clips (101--130 test pairs,
 $\pm0.04$--$0.06$). Rank-20 accuracy is 0.88 for audioldm2, 0.86 MusicLDM,
 0.83 MusicGen, 0.81 Stable Audio Open and 0.78 Mustango, the hardest (only 70\%
 of its clips are detected as AI). Mustango is also the hardest for the
 15-feature model (0.67).
 
-\textbf{Updated feature ablation.} On the expanded evaluation ($n=1{,}110$),
+\textbf{Updated feature ablation} (Figure~\ref{fig:results}a). On the expanded evaluation ($n=1{,}110$),
 windowed principal angles are the strongest individual descriptor: balanced
 accuracy is 0.883 (95\% caption-group bootstrap CI 0.865--0.901; AUC 0.944),
 against 0.614/0.662 for singular values and 0.621/0.683 for vector descriptors.
@@ -350,7 +352,7 @@ class-space KNN reaches 0.688/0.741; adding vector and pairwise features gives
 0.718/0.790. The stacked human/AI bases have mean principal angle
 22.71$^\circ$ and mean matched $|\cos|=0.615$.
 
-\textbf{Unseen generators.} In leave-one-generator-out evaluation with the local-feature logistic model, each
+\textbf{Unseen generators} (Figure~\ref{fig:results}b). In leave-one-generator-out evaluation with the local-feature logistic model, each
 generator and its matched human clips are excluded from training and
 validation by caption group. Balanced accuracy is 0.846 for MusicGen Medium,
 0.894 for AudioLDM2, 0.906 for MusicLDM, 0.858 for Mustango and 0.751 for
