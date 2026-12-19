@@ -47,3 +47,14 @@ def test_speedup_table_divides_exact_by_rsvd_time():
     assert np.isclose(row.speedup_measured, 4.0)
     assert np.isclose(row.speedup_measured_min_times, 4.0)
     assert np.isclose(row.speedup_predicted_flops, 5.0)
+
+
+def test_energy_ranks_count_squared_singular_values():
+    import rank_energy_summary as ranks
+
+    s = np.array([3.0, 2.0, 1.0, 1.0, 1.0])  # energies 9, 4, 1, 1, 1 of 16
+    out = ranks.energy_ranks(s)
+    assert out["r80"] == 2   # 13/16 = 0.81
+    assert out["r90"] == 4   # 15/16 = 0.94 (14/16 = 0.875 is not enough)
+    assert out["r95"] == 5
+    assert np.isclose(out["top20_energy"], 1.0)

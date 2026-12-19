@@ -58,11 +58,20 @@ def scores(y: np.ndarray, prob: np.ndarray, pred: np.ndarray) -> dict[str, float
     }
 
 
+BOOTSTRAP_REPS = 2000
+
+
 def breakdown(model: str, test: pd.DataFrame, prob: np.ndarray, pred: np.ndarray):
     """Overall row + one row per AI generator (its AI clips + their paired human clips)."""
     test = test.assign(_prob=np.asarray(prob, float), _pred=np.asarray(pred, int))
     y = test["label"].astype(int).to_numpy()
     overall = {"model": model, "n_test": len(test), **scores(y, test["_prob"].to_numpy(), test["_pred"].to_numpy())}
+    if BOOTSTRAP_REPS and np.unique(y).size == 2:
+        # same caption-group bootstrap as train_evaluate.py (falls back to pairs)
+        col = "caption_group" if "caption_group" in test else "ytid"
+        lo, hi = te.paired_bootstrap_balanced_accuracy(
+            y, test["_pred"].to_numpy(), test[col].astype(str).to_numpy(), n_bootstrap=BOOTSTRAP_REPS)
+        overall["balanced_accuracy_ci95_low"], overall["balanced_accuracy_ci95_high"] = lo, hi
     rows = []
     ai = test[test["label"].eq(1)]
     for gen in sorted(ai["generator"].unique()):
@@ -98,7 +107,11 @@ def main() -> int:
     ap.add_argument("--output-dir", type=Path, required=True)
     ap.add_argument("--compare-seed", type=int, default=20261112)
     ap.add_argument("--train-eval-seed", type=int, default=20261026)
+    ap.add_argument("--bootstrap", type=int, default=2000,
+                    help="caption-group bootstrap resamples for the overall 95%% CI (0 = off)")
     args = ap.parse_args()
+    global BOOTSTRAP_REPS
+    BOOTSTRAP_REPS = args.bootstrap
     if not args.compare_dir and not args.train_eval_dir:
         ap.error("give --compare-dir and/or --train-eval-dir")
 
@@ -147,6 +160,9 @@ def main() -> int:
             ("local_svd_window_angles_only", "logistic", local_angles),
             ("local_svd_all_features", "logistic", local_all),
         ]
+        shared = ["shared_basis_energy_fraction", "shared_basis_relative_residual"]
+        if all(c in df.columns for c in shared):
+            models.append(("local_plus_shared_basis", "logistic", local_values + local_angles + shared))
         if all(c in df.columns for c in te.SPACE_FEATURES):
             models.append(("crossfit_stacked_space_knn", "knn", te.SPACE_FEATURES))
             pair_cols = [c for c in df.columns if c.startswith("pair_") and pd.api.types.is_numeric_dtype(df[c])]
