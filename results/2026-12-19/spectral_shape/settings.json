@@ -1,0 +1,13 @@
+{
+  "manifest": "data/processed/manifest_harmonized.csv",
+  "config": "configs/default.json",
+  "output_dir": "results/2026-12-19/spectral_shape",
+  "bands": "24",
+  "workers": "4",
+  "chunksize": "8",
+  "bootstrap": "2000",
+  "seed": "20261127",
+  "n_bins": 279,
+  "max_freq_hz": 5986.23046875,
+  "n_clips": 7386
+}
