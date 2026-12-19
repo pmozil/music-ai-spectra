@@ -19,7 +19,14 @@ and record
   * median wall-clock time over --repeats runs and the predicted flop counts.
 
 Outputs (in --output-dir): library_svd_summary.csv, library_svd_per_index.csv,
-settings.json and fig_rsvd_vs_exact.pdf/.png (the figure for the report).
+library_svd_speedup.csv (exact time / rSVD time for every N and q, the numbers
+to quote in the text), settings.json (including the machine, BLAS library and
+thread count) and fig_rsvd_vs_exact.pdf/.png (the figure for the report).
+
+Timings depend on the machine and on what else is running.  Quote speed-ups in
+the report only from the same run that produced the figure, and run it with
+nothing else busy (no feature extraction or sweeps in parallel).  --threads
+fixes the BLAS thread count so that two runs are comparable.
 
 Typical run on the real data (a few minutes):
 
@@ -34,7 +41,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import platform
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -102,12 +112,58 @@ def synthetic_blocks(n_clips: int, seed: int, f: int = 279, t: int = 858):
 
 
 def timed(fn, repeats: int):
+    """Run fn repeats times; return its output, the median and the minimum time."""
     times, out = [], None
     for _ in range(repeats):
         t0 = time.perf_counter()
         out = fn()
         times.append(time.perf_counter() - t0)
-    return out, float(np.median(times))
+    return out, float(np.median(times)), float(np.min(times))
+
+
+def machine_info(threads: int | None) -> dict:
+    """What the timings depend on: CPU, BLAS library and thread counts."""
+    info = {
+        "timestamp_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "platform": platform.platform(),
+        "machine": platform.machine(),
+        "processor": platform.processor(),
+        "cpu_count": os.cpu_count(),
+        "python": platform.python_version(),
+        "numpy": np.__version__,
+        "blas_threads_requested": threads,
+    }
+    try:
+        import sklearn
+        info["sklearn"] = sklearn.__version__
+    except ImportError:  # pragma: no cover
+        pass
+    try:
+        from threadpoolctl import threadpool_info
+        info["threadpools"] = [
+            {k: d.get(k) for k in ("user_api", "internal_api", "version", "num_threads", "threading_layer")}
+            for d in threadpool_info()
+        ]
+    except ImportError:  # pragma: no cover
+        pass
+    return info
+
+
+def speedup_table(sm: pd.DataFrame) -> pd.DataFrame:
+    """exact time / rSVD time for every N and q, with the flop-based prediction."""
+    exact = sm[sm.method == "exact_numpy_lapack"].set_index("n_clips")
+    rows = []
+    for _, r in sm[sm.method != "exact_numpy_lapack"].iterrows():
+        e = exact.loc[r.n_clips]
+        rows.append({
+            "n_clips": int(r.n_clips), "cols_T": int(r.cols_T), "method": r.method,
+            "power_iters_q": int(r.power_iters_q),
+            "exact_seconds": float(e.seconds), "rsvd_seconds": float(r.seconds),
+            "speedup_measured": float(e.seconds / r.seconds),
+            "speedup_measured_min_times": float(e.seconds_min / r.seconds_min),
+            "speedup_predicted_flops": float(e.predicted_flops / r.predicted_flops),
+        })
+    return pd.DataFrame(rows)
 
 
 def max_principal_angle_deg(u_a: np.ndarray, u_b: np.ndarray) -> float:
@@ -127,12 +183,21 @@ def main():
     ap.add_argument("--power-iters", type=int, nargs="+", default=[0, 1, 2])
     ap.add_argument("--timing-power-iters", type=int, default=1,
                     help="q used for the timing curves in panel (b)")
-    ap.add_argument("--repeats", type=int, default=3)
+    ap.add_argument("--repeats", type=int, default=5)
+    ap.add_argument("--threads", type=int, default=None,
+                    help="fix the BLAS/OpenMP thread count for all timings (recorded in settings.json)")
     ap.add_argument("--seed", type=int, default=20261125)
     ap.add_argument("--synthetic", action="store_true")
     args = ap.parse_args()
 
     from sklearn.utils.extmath import randomized_svd
+
+    limiter = None
+    if args.threads is not None:
+        from threadpoolctl import threadpool_limits
+        limiter = threadpool_limits(limits=args.threads)
+    info = machine_info(args.threads)
+    print("machine:", json.dumps({k: v for k, v in info.items() if k != "threadpools"}), flush=True)
 
     n_max = max(args.clip_counts)
     if args.synthetic:
@@ -152,27 +217,27 @@ def main():
         sub = blocks[:n]
         a = np.hstack(sub)
         t_cols = a.shape[1]
-        (u_ex, s_ex, _), t_exact = timed(lambda: np.linalg.svd(a, full_matrices=False), args.repeats)
+        (u_ex, s_ex, _), t_exact, tmin_exact = timed(lambda: np.linalg.svd(a, full_matrices=False), args.repeats)
         u_ex, s_ex = u_ex[:, :k], s_ex[:k]
         row_base = {"n_clips": n, "rows_F": f, "cols_T": t_cols, "rank_k": k, "oversample_p": p}
         summary.append({**row_base, "method": "exact_numpy_lapack", "power_iters_q": np.nan,
-                        "seconds": t_exact, "sigma_rel_err": 0.0, "sigma_max_index_rel_err": 0.0,
+                        "seconds": t_exact, "seconds_min": tmin_exact, "sigma_rel_err": 0.0, "sigma_max_index_rel_err": 0.0,
                         "max_principal_angle_deg": 0.0,
                         "predicted_flops": 4.0 * f * f * t_cols + 8.0 * f ** 3})
         for q in args.power_iters:
-            (u_own, s_own), t_own = timed(
+            (u_own, s_own), t_own, tmin_own = timed(
                 lambda: randomized_shared_svd_basis(lambda: iter(sub), rank=k, oversample=p,
                                                     n_power_iterations=q, seed=args.seed),
                 args.repeats)
-            (u_sk, s_sk, _), t_sk = timed(
+            (u_sk, s_sk, _), t_sk, tmin_sk = timed(
                 lambda: randomized_svd(a, n_components=k, n_oversamples=p, n_iter=q,
                                        power_iteration_normalizer="QR", random_state=args.seed),
                 args.repeats)
             flops = 2.0 * (2 * q + 2) * f * t_cols * ell + 4.0 * f * ell ** 2
-            for name, u, s, sec in (("own_randomized", u_own, s_own, t_own),
-                                    ("sklearn_randomized", u_sk, s_sk, t_sk)):
+            for name, u, s, sec, sec_min in (("own_randomized", u_own, s_own, t_own, tmin_own),
+                                             ("sklearn_randomized", u_sk, s_sk, t_sk, tmin_sk)):
                 rel = np.abs(s - s_ex) / s_ex
-                summary.append({**row_base, "method": name, "power_iters_q": q, "seconds": sec,
+                summary.append({**row_base, "method": name, "power_iters_q": q, "seconds": sec, "seconds_min": sec_min,
                                 "sigma_rel_err": float(np.linalg.norm(s - s_ex) / np.linalg.norm(s_ex)),
                                 "sigma_max_index_rel_err": float(rel.max()),
                                 "max_principal_angle_deg": max_principal_angle_deg(u_ex, np.asarray(u, float)),
@@ -187,9 +252,16 @@ def main():
     sm, pi = pd.DataFrame(summary), pd.DataFrame(per_index)
     sm.to_csv(out / "library_svd_summary.csv", index=False)
     pi.to_csv(out / "library_svd_per_index.csv", index=False)
+    sp = speedup_table(sm)
+    sp.to_csv(out / "library_svd_speedup.csv", index=False)
     (out / "settings.json").write_text(json.dumps({**{k_: str(v) for k_, v in vars(args).items()},
-                                                   "F": f, "ell": ell}, indent=2))
+                                                   "F": f, "ell": ell, "machine": info}, indent=2))
     print(sm.to_string(index=False))
+    print("\nSpeed-up (exact / rSVD, median times):")
+    print(sp.pivot_table(index=["n_clips", "cols_T"], columns=["method", "power_iters_q"],
+                         values="speedup_measured").round(1).to_string())
+    if limiter is not None:
+        limiter.restore_original_limits()
     make_figure(sm, pi, out, n_max, args.timing_power_iters, args.synthetic)
 
 
