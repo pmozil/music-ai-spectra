@@ -1,0 +1,18 @@
+{
+  "manifest": "data/processed/manifest_harmonized.csv",
+  "config": "configs/default.json",
+  "output_dir": "results/2026-12-19/subspace_stability",
+  "rank": 16,
+  "repeats": "5",
+  "oversample": 8,
+  "power_iters": 2,
+  "stack_block_columns": "65536",
+  "workers": "4",
+  "chunksize": "4",
+  "seed": "20261127",
+  "keep_stacked_matrices": "False",
+  "max_clips_per_half": "None",
+  "skip_full": "False",
+  "n_train_clips": 5170,
+  "n_caption_groups": 2585
+}

@@ -1,0 +1,10 @@
+{
+  "manifest": "data/processed/manifest_harmonized.csv",
+  "config": "configs/default.json",
+  "output_dir": "results/2026-12-19/rank_energy",
+  "workers": "4",
+  "chunksize": "8",
+  "bootstrap": "2000",
+  "seed": "20261127",
+  "n_clips": 7386
+}
