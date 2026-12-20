@@ -1,0 +1,910 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%% Linear Algebra -- course project report template, Autumn 2026
+%% Ukrainian Catholic University, Faculty of Applied Sciences,
+%% Data Science Master Programme
+%%
+%% The title page is adapted from a template by WikiBooks, distributed
+%% by LaTeXTemplates.com under CC BY-NC-SA 3.0.
+%%
+%% HOW TO USE THIS TEMPLATE
+%%   1. Fill in the block marked "FILL IN" below: the stage of the report,
+%%      the title, the authors, the project card and the links.
+%%   2. One file serves all three milestones. Keep working in the same
+%%      file: interim report 1 grows into interim report 2, and that grows
+%%      into the final report.
+%%   3. Replace the grey guidance boxes with your own text. Before you
+%%      submit, set \showguidefalse so that any box you forgot disappears.
+%%   4. Do NOT change the font size, the paper size or the margins.
+%%      Page limits are counted in this format.
+%%   5. Compile with pdfLaTeX (the Overleaf default). The folder must
+%%      contain UCU-Apps.png (the logo); the example figure uses an image
+%%      shipped with every TeX distribution.
+%%
+%% PAGE LIMITS (counted automatically; see the end of the log file)
+%%   Interim reports 1 and 2: 2 pages, project card included.
+%%   Final report: at most 10 pages from the abstract to the end of the
+%%   Conclusion, figures and tables included. The title page, the
+%%   references and the appendices are not counted.
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\documentclass[11pt,a4paper]{article}
+
+%----------------------------------------------------------------------
+%  Page layout: do not change
+%----------------------------------------------------------------------
+\usepackage[a4paper,left=20mm,right=20mm,top=20mm,bottom=25mm,
+            headheight=14pt,marginparwidth=16mm]{geometry}
+
+%----------------------------------------------------------------------
+%  Packages
+%----------------------------------------------------------------------
+\usepackage[english]{babel}
+% T1 encoding only together with the scalable Latin Modern fonts
+% (standard on Overleaf); otherwise fall back to the default encoding.
+\IfFileExists{lmodern.sty}{\usepackage[T1]{fontenc}\usepackage{lmodern}}{}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs,tabularx}
+\usepackage{caption,subcaption}
+\usepackage[dvipsnames]{xcolor}
+\usepackage{fancyhdr}
+\usepackage{refcount}
+\usepackage{listings}
+\usepackage[ruled,vlined,linesnumbered]{algorithm2e}
+% Margin notes are useful while drafting. Add the option "disable"
+% before you submit, or simply delete your \todo{} commands.
+\usepackage[colorinlistoftodos,textsize=scriptsize]{todonotes}
+\usepackage[colorlinks=true,linkcolor=MidnightBlue,citecolor=MidnightBlue,
+            urlcolor=MidnightBlue]{hyperref}   % load hyperref last
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%  FILL IN
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+% Stage of the report: 1 = interim report 1 (scoping memo),
+%                      2 = interim report 2 (working baseline),
+%                      3 = final report
+\newcommand{\stage}{3}
+
+\newcommand{\reporttitle}{Low-Rank Spectral Fingerprints for AI-Generated Music Detection}
+\newcommand{\shorttitle}{Low-rank spectrograms for AI-music detection}
+\newcommand{\reportauthors}{Iryna Matvieieva \quad Petro Mozil}
+
+% Project card: one line each. Keep it consistent with your registration;
+% if something has changed, update it here and say so in the report.
+\newcommand{\carddomain}{Audio forensics / music provenance}
+\newcommand{\cardmethod}{Log-magnitude STFT spectrograms; exact SVD per clip; randomized SVD of stacked matrices; principal angles between subspaces}
+\newcommand{\cardobject}{Per clip: $L\in\mathbb{R}^{279\times858}$ (log-magnitude, 0--6~kHz); stacked training matrices $A=[L_1\cdots L_N]$ with up to $4.4\cdot10^6$ columns}
+\newcommand{\cardalgorithms}{(1) exact thin SVD (LAPACK, via NumPy); (2) our streaming randomized SVD ($k=20$, $p=10$, $q=2$ power steps)}
+\newcommand{\carddata}{3{,}693 caption-matched pairs: FakeMusicCaps (5 text-to-music generators) and the MusicCaps originals~\cite{FakeMusicCaps,MusicCaps}}
+\newcommand{\cardreframing}{Test whether low-rank spectral structure separates AI from human music once trivial cues are removed; not a universal detector}
+\newcommand{\cardcode}{\url{https://github.com/pmozil/music-ai-spectra}}
+\newcommand{\cardvideo}{\tbd{to be added}}
+
+% Guidance boxes: set \showguidefalse before you submit.
+\newif\ifshowguide
+\showguidefalse
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%  Template machinery: no need to read further than the next block
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+% Red placeholders for what the team still has to fill in.
+\newcommand{\tbd}[1]{\textcolor{red}{[#1]}}
+
+% Notation used in the course. Add your own macros here.
+\newcommand{\bR}{\mathbb{R}}
+\newcommand{\bC}{\mathbb{C}}
+\newcommand{\ba}{\mathbf{a}}
+\newcommand{\bb}{\mathbf{b}}
+\newcommand{\bu}{\mathbf{u}}
+\newcommand{\bv}{\mathbf{v}}
+\newcommand{\bx}{\mathbf{x}}
+\newcommand{\by}{\mathbf{y}}
+\newcommand{\bz}{\mathbf{z}}
+\DeclareMathOperator{\rank}{rank}
+\DeclareMathOperator{\cond}{cond}
+\DeclareMathOperator{\diag}{diag}
+\DeclareMathOperator{\trace}{trace}
+\DeclareMathOperator{\nnz}{nnz}
+\DeclareMathOperator*{\argmin}{argmin}
+
+% Theorem-like environments, numbered within sections
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{lemma}[theorem]{Lemma}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+% Code listings
+\lstset{language=Python, basicstyle=\ttfamily\small, columns=fullflexible,
+  keepspaces=true, frame=lines, numbers=left, numberstyle=\tiny\color{gray},
+  commentstyle=\color{gray}, keywordstyle=\color{MidnightBlue}\bfseries,
+  showstringspaces=false, breaklines=true}
+
+% Guidance boxes
+\newcommand{\guide}[1]{\ifshowguide\par\smallskip\noindent
+  \colorbox{gray!12}{\parbox{\dimexpr\linewidth-2\fboxsep}{\small\itshape
+  \textbf{Guidance.} #1}}\par\smallskip\fi}
+
+% Stage names
+\newcommand{\stagename}{\ifcase\stage\or Interim report 1: scoping memo\or
+  Interim report 2: working baseline\or Final report\fi}
+
+% Running heads
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\shorttitle}
+\fancyhead[R]{\small\stagename}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% Project card
+\newcommand{\projectcard}{%
+  \noindent
+  \begin{tabularx}{\linewidth}{@{}>{\raggedright\bfseries}p{3.0cm}
+                                  >{\raggedright\arraybackslash}X@{}}
+    \toprule
+    Domain        & \carddomain \\
+    Method family & \cardmethod \\
+    LA object     & \cardobject \\
+    Algorithms    & \cardalgorithms \\
+    Data          & \carddata \\
+    Scope         & \cardreframing \\
+    \ifnum\stage>1 Code & \cardcode \\ \fi
+    \ifnum\stage=3 Recording & \cardvideo \\ \fi
+    \bottomrule
+  \end{tabularx}\par}
+
+% Page counting: the main body runs from \bodystart to \bodyend
+\newcommand{\pagelimit}{\ifnum\stage=3 8\else 2\fi}
+\newcommand{\bodystart}{\label{body-start}}
+\newcommand{\bodyend}{\label{body-end}}
+\AtEndDocument{%
+  \refused{body-start}\refused{body-end}%
+  \edef\bodypages{\number\numexpr\getpagerefnumber{body-end}
+    -\getpagerefnumber{body-start}+1\relax}%
+  \typeout{}%
+  \typeout{*** Main body: \bodypages\space page(s); limit \pagelimit.}%
+  \typeout{}%
+  \ifnum\bodypages>\pagelimit\relax
+    \PackageWarningNoLine{LA-template}{Main body has \bodypages\space pages,
+      above the limit of \pagelimit}%
+  \fi}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\begin{document}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+%----------------------------------------------------------------------
+%  Title page (not counted)
+%----------------------------------------------------------------------
+\begin{titlepage}
+  \centering
+  {\large\scshape Ukrainian Catholic University\par}
+  {\scshape Faculty of Applied Sciences\quad$\cdot$\quad
+    Data Science Master Programme\par}
+  \vspace{1.6cm}
+  \rule{\linewidth}{0.5mm}\par\vspace{0.4cm}
+  {\LARGE\bfseries \reporttitle\par}
+  \vspace{0.3cm}
+  {\large Linear Algebra: course project, final report\par}
+  \vspace{0.2cm}
+  \rule{\linewidth}{0.5mm}\par
+  \vspace{1.2cm}
+  {\large\emph{Authors:}\par\smallskip \reportauthors\par}
+  \vspace{1.2cm}
+  \projectcard
+  \vfill
+    \IfFileExists{UCU-Apps.png}{\includegraphics[height=4cm]{UCU-Apps.png}\par}{}
+  \vspace{0.2cm}
+  {\large 21 December 2026\par}
+\end{titlepage}
+
+%----------------------------------------------------------------------
+%  Abstract: opens the first page of the main body
+%----------------------------------------------------------------------
+\bodystart
+\begin{abstract}
+Can linear algebra tell a song written by a person from one produced by a
+text-to-music model (AI)? We turn every ten-second clip into a log-magnitude
+spectrogram, a $279\times858$ matrix, and study it with the singular value
+decomposition: how much energy the leading singular values hold, and how much
+the leading spectral subspace turns from one moment to the next, measured by
+principal angles. Each clip gets an exact SVD; for the large stacked
+training matrices (up to 4.4 million columns) we wrote our own streaming
+randomized SVD, which is 45--59 times faster than LAPACK on a 200-clip stack
+and meets our $10^{-2}$ accuracy target with two power steps. On 3{,}693
+caption-matched human/AI pairs, the principal-angle features detect AI music
+with 0.88 balanced accuracy (95\% CI 0.87--0.90), and pick the AI clip within
+a pair 95\% of the time. Two simple explanations do not account for this: a bandwidth difference between the datasets (which we found and removed) and the clips' tonal balance (their average spectrum, roughly what an equalizer changes), which alone reaches only 0.67 balanced accuracy (0.5 is chance). Stacked SVDs of each class show that human and AI music use almost the same spectral shapes; what differs is how those shapes change over time. AI
+clips are also lower-rank (90\% of energy in 31 directions against 52 for
+human clips), but part of that gap comes from digital silence in one
+generator, which is the main limitation we found.
+\end{abstract}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Problem and motivation}
+\label{sec:problem}
+
+Text-to-music models can now produce a plausible song from one sentence.
+Streaming platforms, rights holders and listeners would like to know which
+tracks were made this way, and published detectors often turn out to rely on
+shortcuts that break as soon as the data changes~\cite{Afchar,LiBench}. We
+ask a narrower question that linear algebra can answer: \emph{does the
+low-rank structure of a spectrogram differ between human and AI music, in a
+way that survives once the obvious cues are removed?} The input is a
+ten-second clip; the output is a label, human or AI.
+
+\textbf{Data, and what the pairs are.} FakeMusicCaps~\cite{FakeMusicCaps}
+took the text captions of the MusicCaps dataset~\cite{MusicCaps}, short descriptions of genre, instruments and mood written for real recordings, and gave them to five generators:
+AudioLDM2, MusicGen, MusicLDM, Mustango and Stable Audio Open. We matched every
+generated clip whose human original could still be downloaded, which gave
+3{,}693 pairs (7{,}386 clips). The two clips of a pair share a
+\emph{description}, not audio: when we listen to them they clearly sound
+different. So we do not ask whether a model
+copied a song. We use the pairs as a control: both classes cover the same
+mix of genres and instruments, and every comparison can be made between two
+clips with the same caption.
+
+\textbf{Why it is not trivial.} ``They sound different'' does not tell
+\emph{what} is different, and the first difference a classifier finds is
+often an accident of the data. Ours was: all FakeMusicCaps audio was rendered
+at 16~kHz, so it has nothing above 8~kHz (Nyquist limit: a recording sampled at rate $f$ can only contain frequencies up to $f/2$), while human clips reach about
+15.75~kHz. A single bandwidth threshold detected AI music with 96\% accuracy.
+That tells us about the dataset, not about AI music, so the real task is to
+remove such cues and see what is left.
+
+\textbf{Success criteria} (fixed in interim report~1). Held-out balanced
+accuracy of at least 0.65 with the lower end of its 95\% bootstrap interval
+above 0.5, and, for our randomized SVD, a relative error of at most
+$10^{-2}$ in the top 20 singular values against an exact SVD.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Linear-algebra formulation}
+\label{sec:formulation}
+
+\textbf{The matrix.} Every clip goes through the same chain: mono,
+22.05~kHz, 7~kHz low-pass, MP3 at 96~kbit/s and loudness normalization to
+$-23$~LUFS. A short-time Fourier transform (Hann window and FFT of 1024
+samples, hop 256) gives a complex matrix $S$. The 7~kHz filter is gentle, so the bandwidth difference described above survives it; we therefore keep only the rows up to 6~kHz, take logarithms and subtract the clip's mean log value $\bar\ell$:
+\[
+  L=\log\bigl(\max(|S|,\varepsilon)\bigr)-\bar\ell\,\mathbf 1\mathbf 1^\top
+  \in\bR^{F\times T},\qquad F=279,\ T=858,\ \varepsilon=10^{-8}.
+\]
+Each row is one frequency (21.5~Hz apart), each column one moment (11.6~ms apart). $L$ is
+dense and short-and-wide, so $\rank L\le279$.
+
+\textbf{What the SVD tells us.} Write $L=U\Sigma V^\top$ with
+$\sigma_1\ge\sigma_2\ge\dots\ge\sigma_F\ge0$. The columns of $U$ are spectral
+shapes, the rows of $V^\top$ say when each shape is active, and $\sigma_i$
+says how strongly. Three numbers summarize how ``low-rank'' a clip is:
+the top-$k$ energy $E_k=\sum_{i\le k}\sigma_i^2/\|L\|_F^2$; the
+\emph{$r_{90}$}, the smallest $r$ with $E_r\ge0.9$; and the entropy effective
+rank of Roy and Vetterli~\cite{RoyVetterli},
+$\operatorname{erank}(L)=\exp(-\sum_i p_i\log p_i)$ with
+$p_i=\sigma_i/\sum_j\sigma_j$.
+
+\textbf{How the structure moves in time.} We cut $L$ into windows of $w=64$
+columns (0.74~s) with step 32, which gives 25 windows. For window $j$ let
+$U_j\in\bR^{F\times r}$ hold its leading $r$ left singular vectors (the
+\emph{window rank}, $r=32$ unless stated). The principal angles
+$0\le\theta_1\le\dots\le\theta_r\le\pi/2$ between neighbouring windows
+measure how much the dominant spectral subspace turns:
+\begin{equation}\label{eq:angles}
+  \cos\theta_i=\sigma_i\bigl(U_j^\top U_{j+1}\bigr).
+\end{equation}
+A steady drone gives angles near zero; music whose timbre keeps changing
+gives large ones. Their mean and spread over the clip are our main features.
+
+\textbf{Stacked matrices.} To compare the classes as a whole we stack clips
+side by side, $A=[L_1\;L_2\;\cdots\;L_N]\in\bR^{F\times TN}$. With all
+5{,}170 training clips $A$ has 4.4 million columns and needs about 10~GB in
+double precision. Its leading left singular vectors are the spectral shapes common to all clips in the stack; we build such bases from all training clips, from human clips only and from AI clips only.
+
+\textbf{Clip, pair and class: what each level is for.} We take SVDs at
+three levels, and each has a different job.
+\begin{itemize}\itemsep0pt
+\item \emph{One clip} ($L$, exact SVD) \textbf{is the detector}. Its
+  singular values and the principal angles between its time windows are the
+  features of the classifier, which labels a single clip with no partner, as
+  a real detector would.
+\item \emph{One pair} ($[L_{\rm human}\;L_{\rm AI}]$) \textbf{makes the test
+  fair}. The two clips share a caption, so we split the data by caption and
+  also ask a harder question: given the AI clip and the human clip with the
+  same description, can the model tell which is which? We also tried features from one joint SVD of $[L_{\rm human}\;L_{\rm AI}]$, which shows how much each joint direction belongs to each clip.
+\item \emph{A whole class} ($A$, our randomized SVD) \textbf{explains the
+  result and tests our algorithm}. Its leading singular vectors are the
+  spectral shapes that human music, or AI music, uses in common. Comparing
+  the human and AI bases with principal angles tells whether AI music uses
+  different shapes or the same shapes in a different way. $A$ is far too big
+  for an exact SVD, so this is where our own algorithm is needed and where we
+  measure its accuracy, speed and conditioning.
+\end{itemize}
+So the LA tasks are (i) exact SVDs of thousands of small matrices $L$ and of
+the pair matrices, (ii) the leading $k=20$ singular triplets of the very wide
+$A$, which does not fit in memory, and (iii) principal angles between the
+resulting subspaces.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Methods}
+\label{sec:methods}
+
+\subsection{Method 1: exact thin SVD (per clip)}
+\label{sec:exact}
+
+\textbf{Key idea.} LAPACK's \texttt{gesdd}, called through NumPy, first
+applies Householder reflections from both sides to reduce $L$ to a
+bidiagonal matrix, $L=Q_1BQ_2^\top$, and then finds the SVD of $B$ by divide
+and conquer: split $B$ in two, solve the halves, and glue them together by
+solving a secular equation for the singular values. We use it for every
+clip and every window, and as the reference for Method~2.
+
+\textbf{Claims we rely on.}
+\emph{(a) Eckart--Young--Mirsky.} The truncated SVD
+$L_k=\sum_{i\le k}\sigma_i\bu_i\bv_i^\top$ is the best rank-$k$
+approximation in the Frobenius norm, with
+$\|L-L_k\|_F^2/\|L\|_F^2=1-E_k$~\cite[Sec.~2.4]{GolubVanLoan}. So $E_k$ and
+$r_{90}$ are not arbitrary summaries: $1-E_k$ is exactly the smallest
+relative error of any rank-$k$ model of the clip.
+\emph{(b) Principal angles from an SVD.} If $U_1,U_2$ have orthonormal
+columns, the cosines of the principal angles between their spans are the
+singular values of $U_1^\top U_2$~\cite[Sec.~6.4]{GolubVanLoan}.
+\emph{Sketch:} the angles are defined by maximizing $\bx^\top\by$ over unit
+$\bx\in\operatorname{span}U_1$, $\by\in\operatorname{span}U_2$, orthogonal
+to the earlier maximizers. Writing $\bx=U_1\ba$, $\by=U_2\bb$ with unit
+$\ba,\bb$ gives $\bx^\top\by=\ba^\top(U_1^\top U_2)\bb$, and maximizing a
+bilinear form step by step is exactly the variational definition of the
+singular values of $U_1^\top U_2$. Since $\|U_1^\top U_2\|_2\le1$, all
+cosines lie in $[0,1]$. This justifies \eqref{eq:angles}.
+
+\textbf{Cost and memory.} For $F\le T$ the thin SVD costs about
+$4F^2T+8F^3$ flops for $\Sigma$ and $U$, plus $O(F^2T)$ more to form the
+thin $V$~\cite[Sec.~8.6]{GolubVanLoan}, and stores $L$, $U$ and $V$, about
+$2FT+F^2$ numbers. For one clip this is $4.4\cdot10^8$ flops and a few megabytes, tens of milliseconds. The 25 windows of $279\times64$ add about $1.7\cdot10^8$ flops.
+
+\textbf{When it fails.} The algorithm is backward stable, so each computed
+$\sigma_i$ is within about $\varepsilon_{\rm mach}\sigma_1$ of the true
+one~\cite[Sec.~8.6]{GolubVanLoan}. Small singular values therefore have
+large \emph{relative} errors, and a singular vector is only as well defined
+as the gap to its neighbours: a perturbation $E$ can turn $\bu_i$ by an
+angle of order $\|E\|_2/\min_{j\ne i}|\sigma_i-\sigma_j|$. The real limit is
+size: for the full stacked $A$ the thin SVD would need about 20~GB for $A$
+and $V$ together, and time grows faster than linearly in the number of
+columns (Section~\ref{sec:speed}).
+
+\subsection{Method 2: our streaming randomized SVD (stacked matrices)}
+\label{sec:rsvd}
+
+\textbf{Key idea}~\cite{Halko}. If a random combination of the columns of $A$
+is taken, the result almost surely leans towards the leading left singular
+vectors, because they carry most of the energy. So we multiply $A$ by a
+Gaussian matrix with $\ell=k+p$ columns ($p=10$ is the oversampling),
+orthonormalize, and sharpen the result with $q$ power steps, which multiply
+by $AA^\top$ and so raise every $\sigma_i$ to a higher power. The matrix $B=Q^\top A$ has only $\ell$ rows, and its singular values and left singular vectors give the leading ones of $A$ (claim (a) below).
+
+Our version never forms $A$. All its products split over clips,
+\[
+  AA^\top Q=\sum_{n=1}^N L_n\,(L_n^\top Q),\qquad
+  BB^\top=\sum_{n=1}^N (Q^\top L_n)(Q^\top L_n)^\top,
+\]
+so each pass reads one $279\times858$ block at a time
+(Algorithm~\ref{alg:rsvd}). The first sketch $A\Omega=\sum_n L_n\Omega_n$
+also splits, with an independent Gaussian block $\Omega_n$ per clip.
+
+\begin{algorithm}[t]
+\caption{Streaming randomized SVD of $A=[L_1\cdots L_N]$}\label{alg:rsvd}
+\KwIn{clips $L_n\in\bR^{F\times T_n}$, rank $k$, oversampling $p$, power steps $q$, seed}
+\KwOut{$\tilde U_k\in\bR^{F\times k}$, $\tilde\sigma_1,\dots,\tilde\sigma_k$}
+$\ell\gets k+p$;\quad $Y\gets\sum_n L_n\Omega_n$ with Gaussian $\Omega_n\in\bR^{T_n\times\ell}$\;
+$Q\gets\operatorname{qr}(Y)$\;
+\For{$s=1,\dots,q$}{
+  $Q\gets\operatorname{qr}\bigl(\sum_n L_n(L_n^\top Q)\bigr)$\tcp*{one pass over the data}
+}
+$G\gets\sum_n (Q^\top L_n)(Q^\top L_n)^\top$\tcp*{$\ell\times\ell$ Gram matrix of $B=Q^\top A$}
+$G=W\Lambda W^\top$ (symmetric eigendecomposition, $\lambda_1\ge\dots\ge\lambda_\ell$)\;
+\Return $\tilde U_k=QW_{:,1:k}$,\ $\tilde\sigma_i=\sqrt{\lambda_i}$, $i\le k$\;
+\end{algorithm}
+
+\textbf{Claims.}
+\emph{(a) The Gram finish is exact in exact arithmetic.} Let $B=Q^\top A$
+have the SVD $B=\hat U\hat\Sigma\hat V^\top$. Then
+$BB^\top=\hat U\hat\Sigma^2\hat U^\top$, so the eigenvectors of $G=BB^\top$
+are $W=\hat U$ and $\lambda_i=\hat\sigma_i^2$. Hence
+$QB=QQ^\top A=(Q\hat U)\hat\Sigma\hat V^\top$ is an SVD of the projection of
+$A$ onto $\operatorname{span}Q$, with left vectors $QW$ and singular values
+$\sqrt{\lambda_i}$, which is what we return. We never need $\hat V$, which
+would have 4.4 million rows.
+\emph{(b) Error bound} (Halko, Martinsson and Tropp~\cite[Cor.~10.10]{Halko}).
+For $p\ge2$,
+\[
+  \mathbb E\,\|A-QQ^\top A\|_2\le
+  \Bigl[\Bigl(1+\sqrt{\tfrac{k}{p-1}}\Bigr)\sigma_{k+1}^{2q+1}
+  +\tfrac{e\sqrt{k+p}}{p}\Bigl(\sum_{j>k}\sigma_j^{2(2q+1)}\Bigr)^{1/2}\Bigr]^{1/(2q+1)} .
+\]
+\emph{Sketch of why power steps help:} the power steps apply the range
+finder to $(AA^\top)^qA$, whose singular values are $\sigma_i^{2q+1}$. The
+tail $\sigma_j^{2q+1}$, $j>k$, shrinks much faster than the head, so the
+basic bound for $q=0$ is applied to a matrix with a much steeper spectrum,
+and taking the $(2q+1)$-th root brings it back to the scale of $A$. The
+bound is near $\sigma_{k+1}$, the best possible value, only when the ratios
+$\sigma_{k+1}/\sigma_i$ are clearly below one.
+
+\textbf{Cost and memory.} Each pass over the data costs $2FT\ell$ flops per
+product: one for the sketch, two for each power step ($A^\top Q$ and then $A$
+times it) and one for the Gram matrix, so in total
+$2(2q+2)FT\ell$ flops with $T=\sum_nT_n$, plus $O(F\ell^2)$ for the QR and
+eigendecompositions. Memory is $F\ell+\ell^2$ numbers plus one clip block, a
+few megabytes, independent of $N$. Compared with the
+exact $4F^2T$, the predicted speed-up is the constant $2F/((2q+2)\ell)$,
+4.7 for $q=1$ and 3.1 for $q=2$: because $F=279$ is small, randomization saves
+memory and passes over the data more than it saves flops.
+
+\textbf{When it fails.} (i) \emph{Flat spectrum.} When $\sigma_{k+1}$ is
+almost equal to $\sigma_k$, neither the range finder nor any other method
+can pin down the directions near index $k$, because they are not well
+defined (Section~\ref{sec:exact}). (ii) \emph{The Gram finish squares the
+condition number.} Forming $BB^\top$ squares every singular value, so values
+below about $\sqrt{\varepsilon_{\rm mach}}\,\sigma_1\approx1.5\cdot10^{-8}\sigma_1$
+are lost in rounding. This is harmless when the wanted values are far above
+that, and fatal otherwise. (iii) \emph{Randomness.} The bound holds in
+expectation; a bad draw is possible but very unlikely for $p=10$, and we fix
+all seeds.
+
+\subsection{Features and how they are evaluated}
+\label{sec:usage}
+\textbf{Features per clip.} From the exact SVD of $L$: twelve
+\emph{singular-value} features (top-$k$ energy $E_k$, $\sigma_1/\|L\|_F$,
+effective rank, the entropy of the normalized $\sigma_i$, and
+$\sigma_i/\sigma_1$ for $i\le8$); thirty \emph{singular-vector} features (for
+each of the first four left vectors, $\bu_i^2$ is a distribution over
+frequency, and we take its centroid, spread and entropy; the same for the
+four right vectors over time, and for the four-dimensional subspaces as a
+whole; squaring makes them independent of the sign of $\bu_i$); and three
+\emph{window-angle} features (the mean and standard deviation of all angles
+in the clip, and the mean rescaled to $[0,1]$). Our first pipeline used 15
+features (the singular-value ones and the angles with window rank 8). The
+``rank-20 summary'' is a six-feature version ($E_{20}$, $\sigma_1/\|L\|_F$,
+effective rank and the three angle features with window rank 20).
+
+\textbf{Evaluation.} Every model is fitted on the training split, its decision threshold is
+chosen on the validation split, and it is tested once. The split is by
+caption, so the two clips of a pair are always on the same side and no
+caption is seen in training and testing. We report balanced accuracy and
+ROC-AUC, with 95\% intervals from 2{,}000 bootstrap resamples of whole caption
+groups (so a pair is never split by the resampling). Because every test clip
+has a partner, we also report \emph{paired ranking accuracy}: the share of
+test pairs in which the AI clip gets the higher ``AI'' score. It compares
+two clips with the same description and does not depend on a threshold. Most
+models are logistic regressions (scikit-learn~\cite{sklearn}); for
+comparison we also tried $k$-nearest neighbours and a Gaussian mixture per
+class.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Implementation and experiments}
+\label{sec:experiments}
+
+\textbf{What is ours and what is a library.} We wrote Algorithm~\ref{alg:rsvd}
+ourselves in NumPy~\cite{numpy}, in a module separate from every library
+call, together with the windowed principal angles, the rank summaries, the
+pair and class-space features and the caption-group bootstrap. The exact
+SVD (\texttt{numpy.linalg.svd}, LAPACK \texttt{gesdd}), the STFT
+(SciPy~\cite{scipy}), the classifiers and scikit-learn's randomized SVD, used
+only as a comparison, come from libraries; audio preprocessing uses FFmpeg.
+All seeds are fixed.
+
+\textbf{Data split.} 2{,}585 / 553 / 555 pairs for training, validation and
+test (5{,}170 / 1{,}106 / 1{,}110 clips), so the classes are exactly balanced
+in every split. The five generators have 700--770 pairs each. All numbers in this section come from one laptop and one copy of the data, except the feature-group comparison and the leave-one-generator-out run, which were made on a second copy on another laptop (two training clips fewer); we mark those.
+
+\subsection{Accuracy of our randomized SVD}
+\label{sec:accuracy}
+
+We stack $N\in\{10,25,50,100,200\}$ training clips (balanced between the
+classes) and compare our method ($k=20$, $p=10$, $q=0,1,2$) with the exact SVD
+of the same $A$. For $N=200$, $A$ is $279\times171{,}448$.
+Figure~\ref{fig:library}a shows the relative error of each of the top 20
+singular values.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig_rsvd_vs_exact.pdf}
+\caption{Our randomized SVD against the exact LAPACK SVD on the stacked
+training matrix $A$ ($k=20$, $p=10$). (a) Relative error of each of the top
+20 singular values for $q=0,1,2$ power steps at $N=200$ clips; the dashed
+line is our $10^{-2}$ target. With $q=2$ the first 13 values meet it, and the
+errors grow towards the flat end of the spectrum. (b) Wall-clock time against
+the number of columns of $A$ (log--log, median of five runs), for LAPACK, our method and scikit-learn's randomized SVD with $q=1$.
+Our method grows linearly; LAPACK grows faster.}
+\label{fig:library}
+\end{figure}
+
+Over the top 20 values together, the relative error $\|\tilde\sigma-\sigma\|_2/\|\sigma\|_2$ is 0.072
+without power steps, 0.0116 with $q=1$ and 0.0038 with $q=2$. So the setting
+we planned, $q=1$, misses the $10^{-2}$ target narrowly (0.011--0.016 for
+every $N$), and $q=2$ meets it for every $N$ (at most 0.0071). We switched to
+$q=2$. Per index, $q=1$ gets $\sigma_1,\dots,\sigma_5$ within $10^{-2}$ and
+$q=2$ gets $\sigma_1,\dots,\sigma_{13}$; the last few values are still 2--4\%
+off. The spectrum explains this. Two values stand out
+($\sigma_1=9{,}932$, $\sigma_2=7{,}638$), but the tail is flat:
+$\sigma_{19}=720$ and $\sigma_{20}=707$, a gap of 2\%. This is failure
+mode~(i) of Section~\ref{sec:rsvd} in practice: the largest principal angle
+between the exact and approximate 20-dimensional subspaces is 72$^\circ$ for
+$q=1$ and 45$^\circ$ for $q=2$, because the last few directions are not well
+defined, while the leading ones agree closely. Scikit-learn's randomized SVD
+with the same $k,p,q$ has the same accuracy.
+
+\subsection{Runtime against predicted cost}
+\label{sec:speed}
+
+Figure~\ref{fig:library}b shows time against the number of columns. At
+$N=200$ the exact SVD takes 9.35~s; our method takes 0.160~s with $q=1$
+($58.6\times$ faster) and 0.210~s with $q=2$ ($44.5\times$), and it is
+1.9--2.2 times faster than scikit-learn's version. Going from 10 to 200
+clips multiplies the number of columns by 20; our time grows by a factor of
+19, as the linear cost $2(2q+2)FT\ell$ predicts, while LAPACK's time grows by
+45. The measured speed-up at $N=200$ is therefore about 12 times larger than
+the flop-based prediction of 4.7. Flops are not the whole story: LAPACK also forms the 279 right singular vectors, each of length 171{,}448, and is limited by memory traffic,
+while our method works on cache-sized blocks. (An earlier run on a busy machine gave only $10\times$; a rerun on an idle machine with five repeats reproduced the timings above.)
+
+\subsection{Condition numbers of the matrices we factor}
+\label{sec:conditioning}
+
+All matrices we factor are well conditioned (Table~\ref{tab:cond}): a typical clip has
+$\cond(L)\approx110$, a window about 40, and the stacked matrix
+$\cond(A)=60$. Even the Gram matrix $AA^\top$, whose condition number is
+the square, $3.6\cdot10^3$, is twelve orders of magnitude away from
+$1/\varepsilon_{\rm mach}\approx10^{16}$, and the part that
+Algorithm~\ref{alg:rsvd} squares is only $(\sigma_1/\sigma_{20})^2\approx200$.
+So failure mode~(ii) does not occur. What \emph{is} small everywhere is
+the gap at the ranks we use: $\sigma_{20}/\sigma_{21}=1.015$ for the stack,
+1.018 for a clip, and $\sigma_{32}/\sigma_{33}=1.019$ for a window (1.004 for the worst window of a typical clip). The practical problem is these gaps, not the condition number.
+
+The one exception is silence. A window that is entirely silent is a constant
+block (every cell at the log floor), so it has rank one and an infinite
+condition number. This happens in 66\% of Stable Audio Open clips (at least
+one such window), 5.5\% of human clips and at most 1\% of the other generators;
+it is also why Stable Audio Open's median $\cond(L)$ is 247 against 98 for
+human clips, and it adds to the silence limitation of Section~\ref{sec:rank}.
+
+\begin{table}[h]
+\centering\small
+\caption{Conditioning of the factored matrices: exact SVDs of all 7{,}386
+clips (medians over clips) and of the 200-clip training stack. The gap is the
+ratio of the singular values on either side of the rank we keep.}
+\label{tab:cond}
+\begin{tabular}{llcc}
+\toprule
+Matrix & Size & $\cond=\sigma_1/\sigma_{\min}$ & Gap at kept rank \\
+\midrule
+Clip $L$, all clips (human / Stable Audio Open) & $279\times858$ & 108 (98 / 247) & 1.018 ($r=20$) \\
+Window of a clip & $279\times64$ & 41 & 1.019 ($r=32$) \\
+Stacked $A$, $N=200$ & $279\times171{,}448$ & 60 & 1.015 ($k=20$) \\
+Gram $AA^\top$ & $279\times279$ & $3.6\cdot10^3$ & --- \\
+Leading part kept by Algorithm~\ref{alg:rsvd} & & $\sigma_1/\sigma_{20}=14$ & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Detection results}
+\label{sec:detection}
+
+Table~\ref{tab:main} gives the main test results.
+
+\begin{table}[h]
+\centering\small
+\caption{Test results on 1{,}110 clips (555 pairs): balanced accuracy with
+95\% caption-group bootstrap interval, and ROC-AUC. Rows marked $^\dagger$
+come from the second data copy (Section~\ref{sec:experiments}).}
+\label{tab:main}
+\begin{tabular}{lcc}
+\toprule
+Features & Balanced accuracy (95\% CI) & AUC \\
+\midrule
+Bandwidth of the raw audio (the shortcut) & 0.963 (0.952--0.974) & 0.933 \\
+Bandwidth after cropping to 6~kHz & 0.506 (0.502--0.512) & 0.513 \\
+Tonal balance: average spectrum + 8 shape numbers & 0.670 (0.645--0.697) & 0.727 \\
+\midrule
+Rank-20 SVD summary (6 features), exact SVD & 0.835 (0.813--0.857) & 0.923 \\
+Rank-20 SVD summary, randomized SVD & 0.849 (0.827--0.869) & 0.929 \\
+Singular values only$^\dagger$ & 0.614 (0.587--0.640) & 0.662 \\
+Singular vectors only$^\dagger$ & 0.621 (0.595--0.647) & 0.683 \\
+Window principal angles only, window rank 32$^\dagger$ & 0.883 (0.865--0.901) & 0.944 \\
+All 45 per-clip SVD features$^\dagger$ & \textbf{0.908} (0.890--0.924) & 0.961 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{The shortcut, and removing it.} The raw-audio bandwidth reaches
+0.963. After the 6~kHz crop, a bandwidth measured on the processed
+spectrogram is at chance. But that check is weak on its own: after the crop
+95\% of clips measure exactly 6~kHz, so it can hardly score anything else.
+A fairer control asks whether the \emph{tonal balance} of the remaining spectrum gives the classes away. By tonal balance we mean how a clip's energy is spread over low, middle and high frequencies on average, roughly what an equalizer or a bass/treble knob changes; it is what makes a recording sound bright or dull, whatever music is played. We measure it with the clip's average spectrum in 24 bands between 0 and 6~kHz plus eight numbers that describe it (centroid, roll-off at 85\% and 95\%, slope, high-band energy, flatness, loudness variation), and give these to logistic regression. It reaches a balanced accuracy of 0.670 (Table~\ref{tab:main}): AI clips are on average a little brighter (less energy at 0.5--1.5~kHz, more at 4--6~kHz), but this explains only a small part of the difference. Unlike the SVD features, it ignores how the sound changes in time. Finally, clips whose raw bandwidth is below 6~kHz could still differ inside the kept band; removing those pairs (519 of 555 test pairs remain) leaves the rank-20 result unchanged.
+
+\textbf{Which part of the SVD carries the signal.}
+Figure~\ref{fig:results}a breaks the 45 per-clip features into the three groups above. Singular
+values alone and singular vectors alone reach only about 0.62. The three
+window-angle features alone reach 0.883, nearly the 0.908 of everything
+together. So the useful information is not how much energy a clip has in its
+leading directions, but \emph{how fast those directions turn} over time. AI
+clips turn a little less (median angle 40.2$^\circ$ against 43.3$^\circ$ at window rank 20) and with less spread (standard deviation 28.6$^\circ$ against 30.3$^\circ$). The window rank matters a lot: the same three features with window rank 8, our first setting, reach only 0.670 balanced accuracy, against 0.883 with window rank 32; this is also why our first 15-feature model reached only 0.732.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig_results.pdf}
+\caption{Detection results after cropping to 6~kHz (second data copy).
+(a) Balanced accuracy of each feature group with 95\% caption-group bootstrap
+intervals: the window angles carry almost all of the signal.
+(b) Leave-one-generator-out: each bar is a generator that was never seen in
+training. (c) Accuracy against the global rank $k$ with window rank 32, for
+exact and randomized SVD: flat between $k=8$ and 64, and the two methods
+agree.}
+\label{fig:results}
+\end{figure}
+
+\textbf{Unseen generators} (Figure~\ref{fig:results}b). When a generator and
+its paired human clips are left out of training, the model still detects it:
+0.906 for MusicLDM, 0.894 AudioLDM2, 0.858 Mustango, 0.846 MusicGen and
+0.751 Stable Audio Open (mean 0.851, AUC 0.916). The signal is not a
+fingerprint of one model.
+
+\textbf{Exact or randomized does not matter} (Figure~\ref{fig:results}c).
+With window rank 32, accuracy stays at 0.892--0.896 for every global rank
+from 8 to 64, and exact and randomized SVD agree within 0.004. The flat tail that limits Algorithm~\ref{alg:rsvd} does not hurt detection.
+
+\subsection{Pairs: a fair test}
+\label{sec:pairs}
+
+\textbf{Split by caption.} Both clips of a pair are always in the same split,
+so no description is seen in training and testing, and every bootstrap
+sample keeps pairs whole.
+
+\textbf{The paired test.} For each of the 555 test pairs we ask: which of the two clips does the model score as more likely AI? The window-angle model (second data copy) picks the AI clip in 94.8\% of pairs (all per-clip features: 96.0\%), against
+74.8\% for tonal balance. This is the direct answer to ``the clips sound
+different, so detection is easy'': even against a human clip with the same
+description, the AI clip gives itself away mainly through how its spectrum
+moves, not through its average tone.
+
+\textbf{Pairs as features did not help.} A joint SVD of $[L_{\rm human}\;L_{\rm AI}]$
+splits each right singular vector into a human and an AI block, and the
+energy in each block tells which clip a joint direction belongs to. Adding these and the singular-vector features to the class-basis features (below) raised $k$-nearest-neighbour accuracy only from 0.688 to 0.718 (gain 0.030, interval $-0.006$ to $0.066$). They
+also need the partner clip, which a real detector does not have. So the pairs
+are valuable for testing, not as features.
+
+\subsection{Class bases: same shapes, different motion}
+\label{sec:classes}
+
+We split each class's training clips into random halves, built a
+16-dimensional basis for each half with Algorithm~\ref{alg:rsvd} ($q=2$), and
+measured principal angles between the bases (Figure~\ref{fig:final}a). Two
+halves of the same class differ by a mean of 21.2$^\circ$ (human) and
+17.8$^\circ$ (AI); a human half and an AI half differ by 24.4--24.7$^\circ$,
+and the full human and AI bases by 24.5$^\circ$. In the five leading
+directions the angles are about 2.0$^\circ$ within a class and 3.6$^\circ$
+between classes. So the human and AI bases are \emph{almost the same}: the
+between-class angle is only a few degrees larger than the natural variation
+inside one class. (The trailing angles are 50--90$^\circ$ even within a class,
+the flat-tail effect of Section~\ref{sec:accuracy}.)
+
+This explains two results. First, features built on the class bases are weak
+detectors: the energy a clip keeps in the human or AI basis gives 0.688 with
+$k$-nearest neighbours, and the shared basis adds less than one point to the
+15-feature logistic model (0.732 to 0.739). Second, it tells \emph{where} the difference
+is: if both classes use the same spectral shapes, they must differ in how
+those shapes change over time, which is exactly what the per-clip window
+angles measure, and why they carry the signal (Section~\ref{sec:detection}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig_final_checks.pdf}
+\caption{(a) Principal angles between 16-dimensional bases built from random
+halves of the training clips: within human, within AI, and between a human
+and an AI half (line: mean of 5 repeats; band: min--max). The leading
+directions agree better within a class than between classes; the trailing
+ones are poorly defined in every case. (b) $r_{90}$, the number of singular
+values that hold 90\% of a clip's energy (median and interquartile range,
+log scale), for all clips (filled) and without clips with more than 5\%
+silent frames (hollow). Stable Audio Open moves most once silence is removed.}
+\label{fig:final}
+\end{figure}
+
+\subsection{How low-rank are AI clips?}
+\label{sec:rank}
+
+AI clips need fewer singular values (Figure~\ref{fig:final}b): the median
+$r_{90}$ is 31 against 52 for human clips ($r_{95}$: 82 against 105;
+effective rank 164 against 176). Within a pair, the AI clip has an $r_{90}$
+lower by 12 (median; 95\% CI 10--13), and it is lower in 64\% of pairs. The
+generators differ a lot: Stable Audio Open 3, MusicGen 25, MusicLDM 36,
+Mustango 46, and AudioLDM2 61, which is \emph{above} the human 52.
+
+The value 3 for Stable Audio Open made us look closer. In 63\% of its clips more than 5\% of the frames are digitally silent (RMS below $-80$~dB), against 0--4\% elsewhere, and about 6\%
+of its spectrogram cells are exact zeros. Through the log floor these cells
+all become the same value, $\log10^{-8}\approx-18.4$, far below everything
+else, so a silent stretch is a large constant block, which a single
+singular direction captures. Across clips, $r_{90}$ and the silent share have
+a Spearman correlation of $-0.50$. Without the clips that have more than 5\%
+silent frames (6{,}752 clips, 3{,}077 complete pairs), the medians become 53
+and 38.5, the paired difference shrinks to 9 (CI 8--11, AI lower in 62\% of
+pairs), and Stable Audio Open's $r_{90}$ rises from 3 to 10. So AI music is
+lower-rank, but part of the effect we measured first was silence, not music.
+
+\subsection{Where the methods stop working}
+\label{sec:limits}
+
+\begin{itemize}\itemsep0pt
+\item \emph{Power steps.} With $q=0$ the top 20 values are 7\% off and with
+  $q=1$ just over 1\%; only $q\ge2$ meets the target on our spectra, whose
+  tail ratio $\sigma_{20}/\sigma_{19}$ is 0.98.
+\item \emph{Rank near the flat tail.} Directions near index 20 of the stacked
+  matrix are not defined to better than tens of degrees by either method;
+  asking for more of them does not help.
+\item \emph{Window rank near the window width.} When the window rank
+  approaches $w=64$, $U_j$ spans almost the whole column space of the window,
+  and the angles mostly measure noise directions. In our first sweep, where
+  the window rank was tied to $k$, accuracy peaked at 0.88 for ranks 30--40
+  and fell to 0.78 from rank 60.
+\item \emph{Size, for the exact SVD.} At 171{,}448 columns the exact SVD
+  takes 9~s and its time grows faster than linearly; the full stack
+  (4.4 million columns, about 20~GB with $V$) does not fit in a laptop's
+  memory. Algorithm~\ref{alg:rsvd} handles it in a few megabytes.
+
+\end{itemize}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Discussion and limitations}
+\label{sec:discussion}
+
+\textbf{Is there anything to discover, if the clips sound different?} Yes,
+but it is easy to discover the wrong thing. The first difference we found,
+bandwidth, was a property of how the dataset was rendered. The second, tonal balance (the average spectrum), is real but gives only 0.67 balanced accuracy on its own. What remains after both are
+controlled is a difference in the \emph{dynamics} of the spectrum: the
+leading spectral subspace of AI music turns more slowly and more evenly
+between neighbouring moments, while both classes use almost the same spectral shapes. This holds for generators never seen in training and between clips with the same description. Our claim is about which low-rank structure separates the classes,
+not that AI clips imitate particular songs.
+
+\textbf{What the linear algebra bought us.} The SVD gave interpretable
+quantities with guarantees behind them: $E_k$ is an optimal approximation
+error, and principal angles are a basis-free way to compare subspaces. The
+randomized SVD made the class-level analysis possible at all, because the
+stacked matrix does not fit in memory. Its weak point was predicted by the
+theory: the flat tail of music spectra makes the last few of 20 directions
+ill-defined, so we needed two power steps and should trust only the
+leading directions.
+
+\textbf{Limitations.}
+(1) One dataset, five generators and ten-second clips; newer generators,
+other sample rates and real-world edits may behave differently, and our
+generator-level results have intervals of about $\pm0.05$.
+(2) The log floor makes silence look low-rank. A higher floor, or masking
+silent frames, would be the fix; we report results with and without silent
+clips instead of changing the pipeline at the last moment.
+(3) The best feature set and the leave-one-generator-out run come from a
+second copy of the data (two clips differ), so their numbers are not exactly
+comparable with Table~\ref{tab:main}'s first block.
+(4) The explanation of the drop at large window ranks is a hypothesis we did
+not test.
+(5) We did not try SVMs or clustering; they are natural next steps.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Conclusion}
+\label{sec:conclusion}
+
+Low-rank structure does separate human and AI music in FakeMusicCaps, after the bandwidth shortcut is removed and with tonal balance as a control (0.67 balanced accuracy on its own). The per-clip SVD is the detector: principal angles between the leading subspaces of neighbouring time windows reach 0.88 balanced accuracy alone and 0.91 with all per-clip features, and 0.75--0.91 on unseen generators. The pairs make the test fair: given two clips with the same description, the model picks the AI one 95\% of the time. The class-level SVD explains why: human and AI music use almost the same spectral shapes, so the difference is in how they change over time.
+AI clips are also lower-rank, though part of that is digital silence. Our
+streaming randomized SVD is 45--59 times faster than LAPACK on a 200-clip
+stack, runs in constant memory on the full training set, and meets the $10^{-2}$ target with two power steps; the remaining error sits in the flat tail, where the theory predicts it. Both success criteria of Section~\ref{sec:problem} are therefore met.
+
+\bodyend
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%  References (not counted)
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\begin{thebibliography}{99}
+
+\bibitem{FakeMusicCaps}
+L. Comanducci, P. Bestagini and S. Tubaro,
+``FakeMusicCaps: A Dataset for Detection and Attribution of Synthetic Music Generated via Text-to-Music Models,''
+\emph{Journal of Imaging}, vol. 11, no. 7, article 242, 2025.
+\href{https://doi.org/10.3390/jimaging11070242}{doi:10.3390/jimaging11070242}.
+
+\bibitem{MusicCaps}
+A. Agostinelli \emph{et al.},
+``MusicLM: Generating Music From Text,'' arXiv:2301.11325, 2023
+(introduces the MusicCaps dataset).
+\href{https://doi.org/10.48550/arXiv.2301.11325}{doi:10.48550/arXiv.2301.11325}.
+
+\bibitem{Afchar}
+D. Afchar, G. Meseguer-Brocal and R. Hennequin,
+``AI-Generated Music Detection and its Challenges,'' in
+\emph{Proc. IEEE ICASSP}, 2025.
+\href{https://doi.org/10.1109/ICASSP49660.2025.10890655}{doi:10.1109/ICASSP49660.2025.10890655}.
+
+\bibitem{LiBench}
+Y. Li, Q. Sun, H. Li, L. Specia and B. W. Schuller,
+``Explainable detection of machine generated music and early systematic evaluation,''
+\emph{Scientific Reports}, vol. 16, article 13757, 2026.
+\href{https://doi.org/10.1038/s41598-026-42133-7}{doi:10.1038/s41598-026-42133-7}.
+
+\bibitem{Halko}
+N. Halko, P. G. Martinsson and J. A. Tropp,
+``Finding Structure with Randomness: Probabilistic Algorithms for Constructing Approximate Matrix Decompositions,''
+\emph{SIAM Review}, vol. 53, no. 2, pp. 217--288, 2011.
+\href{https://doi.org/10.1137/090771806}{doi:10.1137/090771806}.
+
+\bibitem{GolubVanLoan}
+G. H. Golub and C. F. Van Loan,
+\emph{Matrix Computations}, 4th ed. Johns Hopkins University Press, 2013.
+
+\bibitem{RoyVetterli}
+O. Roy and M. Vetterli,
+``The effective rank: A measure of effective dimensionality,'' in
+\emph{Proc. 15th European Signal Processing Conference (EUSIPCO)},
+pp. 606--610, 2007.
+
+\bibitem{numpy}
+C. R. Harris \emph{et al.}, ``Array programming with NumPy,''
+\emph{Nature}, vol. 585, pp. 357--362, 2020.
+\href{https://doi.org/10.1038/s41586-020-2649-2}{doi:10.1038/s41586-020-2649-2}.
+
+\bibitem{scipy}
+P. Virtanen \emph{et al.}, ``SciPy 1.0: Fundamental Algorithms for Scientific Computing in Python,''
+\emph{Nature Methods}, vol. 17, pp. 261--272, 2020.
+\href{https://doi.org/10.1038/s41592-019-0686-2}{doi:10.1038/s41592-019-0686-2}.
+
+\bibitem{sklearn}
+F. Pedregosa \emph{et al.}, ``Scikit-learn: Machine Learning in Python,''
+\emph{Journal of Machine Learning Research}, vol. 12, pp. 2825--2830, 2011.
+\url{https://jmlr.org/papers/v12/pedregosa11a.html}.
+
+\end{thebibliography}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%  Appendices (not counted)
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\appendix
+
+\section{Contribution statement}
+
+\noindent
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+  \toprule
+  Member & Contribution \\
+  \midrule
+  Iryna Matvieieva & Dataset acquisition and matching, preprocessing,
+    train/validation/test split construction and analysis of
+    the results; classification evaluation, interpretation and report
+    writing (shared). \\
+  Petro Mozil      & Implementation of the SVD,
+    feature extraction and numerical validation against the dense SVD;
+    classification evaluation, interpretation and report writing (shared). \\
+  \bottomrule
+\end{tabularx}
+
+\section{AI-use statement}
+
+We used two Anthropic models, Claude Fable~5.2 and Claude Opus~5.5,
+for three purposes.
+\begin{itemize}\itemsep0pt
+\item \emph{Literature search:} finding papers on AI-music detection,
+  randomized SVD and effective rank. We read the sources we cite ourselves.
+\item \emph{Code assistance:} drafting and reviewing analysis and checking
+  scripts (timing comparison with the library SVD, subspace-stability
+  baselines, spectral-shape baseline, rank and silence summaries, figure
+  scripts). We ran every script on our data and checked its output.
+\item \emph{Validation of our outcomes:} comparing the numbers in our drafts
+  with the result files, which found inconsistencies (a disturbed timing run,
+  an angle value that could not be reproduced) that we then re-ran.
+\end{itemize}
+
+\section{Reproducing the results}
+
+All scripts, configuration and result tables are in the repository (\cardcode). Large audio data are not stored in the repository.
+
+\end{document}

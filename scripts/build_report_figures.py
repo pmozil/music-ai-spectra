@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the interim-report figures from committed 2026-11-27 result CSVs."""
+"""Build fig_results (feature groups, unseen generators, rank sweep) from result CSVs."""
 from __future__ import annotations
 
 import argparse
@@ -14,7 +14,7 @@ import pandas as pd
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument('--results-dir', type=Path, default=Path('results/2026-11-27'))
+    ap.add_argument('--results-dir', type=Path, default=Path('results/2026-11-30'))
     ap.add_argument('--project-root', type=Path, default=Path('.'))
     args = ap.parse_args()
     results = args.results_dir
